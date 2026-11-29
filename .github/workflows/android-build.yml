@@ -11,12 +11,14 @@ jobs:
 
       - name: Unzip project
         run: |
-          ZIP=AI-Assistant-Android-v2.zip
-          if [ ! -f "$ZIP" ]; then
-            echo "::error::$ZIP was not found at the top of the repository. Files found:"
+          # Picks the highest version, so a new ZIP name never needs a workflow change.
+          ZIP=$(ls AI-Assistant-Android-v*.zip 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$ZIP" ]; then
+            echo "::error::No AI-Assistant-Android-v*.zip at the top of the repository. Files found:"
             ls -la
             exit 1
           fi
+          echo "Building from $ZIP"
           rm -rf "$RUNNER_TEMP/src"
           mkdir -p "$RUNNER_TEMP/src"
           unzip -q "$ZIP" -d "$RUNNER_TEMP/src"
