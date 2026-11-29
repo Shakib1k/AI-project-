@@ -1,43 +1,56 @@
 name: AI Assistant APK Build
 on: [push, workflow_dispatch]
+permissions:
+  contents: read
 jobs:
   build:
     name: Build AI Assistant APK
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - name: Unzip project
         run: |
-          if [ ! -f settings.gradle.kts ]; then
-            zip=$(ls AI-Assistant-Android*.zip 2>/dev/null | sort -V | tail -n 1)
-            if [ -z "$zip" ]; then echo "::error::Project ZIP not found"; exit 1; fi
-            unzip -q "$zip" -d "$RUNNER_TEMP/src"
-            cp -r "$RUNNER_TEMP/src/AIAssistant/app" .
-            cp "$RUNNER_TEMP"/src/AIAssistant/*.kts "$RUNNER_TEMP/src/AIAssistant/gradle.properties" .
+          ZIP=AI-Assistant-Android-v2.zip
+          if [ ! -f "$ZIP" ]; then
+            echo "::error::$ZIP was not found at the top of the repository. Files found:"
+            ls -la
+            exit 1
           fi
-          ls -R app settings.gradle.kts
+          rm -rf "$RUNNER_TEMP/src"
+          mkdir -p "$RUNNER_TEMP/src"
+          unzip -q "$ZIP" -d "$RUNNER_TEMP/src"
+          SETTINGS=$(find "$RUNNER_TEMP/src" -maxdepth 3 -name settings.gradle.kts | head -n 1)
+          if [ -z "$SETTINGS" ]; then
+            echo "::error::settings.gradle.kts is not inside the ZIP"
+            exit 1
+          fi
+          echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
+
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
+
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+
       - name: Build APK
         run: |
+          cd "$PROJECT_DIR"
           set -o pipefail
-          gradle :app:assembleDebug --stacktrace 2>&1 | tee build.log
+          sh gradlew :core:test :app:assembleDebug --stacktrace 2>&1 | tee "$RUNNER_TEMP/build.log"
+
       - name: Show errors
         if: failure()
         run: |
-          touch build.log
-          { grep -E '^e: |error:|ERROR:' build.log; grep -A15 'What went wrong' build.log; } | head -n 40 > errors.txt || true
-          if [ ! -s errors.txt ]; then echo "Failed before the build. Open the job and screenshot the step with the red X." > errors.txt; fi
-          { echo '```'; cat errors.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          msg=$(sed 's/%/%25/g' errors.txt | awk '{printf "%s%%0A", $0}')
-          echo "::error title=Build error details::$msg"
+          LOG="$RUNNER_TEMP/build.log"
+          if [ -f "$LOG" ]; then
+            grep -E "^e: |error:|FAILED" "$LOG" | head -n 60 || true
+            grep -A 12 "What went wrong" "$LOG" | head -n 60 || true
+          fi
+
       - uses: actions/upload-artifact@v4
         with:
           name: AI-Assistant-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
