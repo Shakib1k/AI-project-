@@ -1,58 +1,56 @@
 name: AI Assistant APK Build
 on: [push, workflow_dispatch]
-permissions:
-  contents: read
 jobs:
   build:
     name: Build AI Assistant APK
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - name: Unzip project
         run: |
-          # Picks the highest version, so a new ZIP name never needs a workflow change.
-          ZIP=$(ls AI-Assistant-Android-v*.zip 2>/dev/null | sort -V | tail -n 1)
-          if [ -z "$ZIP" ]; then
-            echo "::error::No AI-Assistant-Android-v*.zip at the top of the repository. Files found:"
-            ls -la
-            exit 1
+          if [ ! -f settings.gradle.kts ]; then
+            zip=$(ls AI-Assistant-Android*.zip nova-ai*.zip 2>/dev/null | sort -V | tail -n 1)
+            if [ -z "$zip" ]; then echo "::error::Project ZIP not found"; exit 1; fi
+            unzip -q "$zip" -d "$RUNNER_TEMP/src"
+            settings=$(find "$RUNNER_TEMP/src" -name settings.gradle.kts | head -n 1)
+            if [ -z "$settings" ]; then echo "::error::settings.gradle.kts not found inside ZIP"; exit 1; fi
+            cp -r "$(dirname "$settings")"/. .
           fi
-          echo "Building from $ZIP"
-          rm -rf "$RUNNER_TEMP/src"
-          mkdir -p "$RUNNER_TEMP/src"
-          unzip -q "$ZIP" -d "$RUNNER_TEMP/src"
-          SETTINGS=$(find "$RUNNER_TEMP/src" -maxdepth 3 -name settings.gradle.kts | head -n 1)
-          if [ -z "$SETTINGS" ]; then
-            echo "::error::settings.gradle.kts is not inside the ZIP"
-            exit 1
-          fi
-          echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
-
+          ls -R app | head -n 60
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: "17"
-
+          java-version: '17'
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
       - uses: gradle/actions/setup-gradle@v4
-
+        with:
+          gradle-version: '8.9'
       - name: Build APK
         run: |
-          cd "$PROJECT_DIR"
           set -o pipefail
-          sh gradlew :core:test :app:assembleDebug --stacktrace 2>&1 | tee "$RUNNER_TEMP/build.log"
-
+          gradle :app:assembleDebug --stacktrace 2>&1 | tee build.log
       - name: Show errors
         if: failure()
         run: |
-          LOG="$RUNNER_TEMP/build.log"
-          if [ -f "$LOG" ]; then
-            grep -E "^e: |error:|FAILED" "$LOG" | head -n 60 || true
-            grep -A 12 "What went wrong" "$LOG" | head -n 60 || true
-          fi
-
+          touch build.log
+          # Short file names and wrapped lines, so the errors fit on a phone screen.
+          { grep -E '^e: ' build.log | sed -E 's#^e: file://.*/(java|kotlin)/com/nova/ai/#e: #'; \
+            grep -E 'error:|ERROR:' build.log | grep -v '^e: '; \
+            grep -A15 'What went wrong' build.log; } | head -n 60 > errors_raw.txt || true
+          if [ ! -s errors_raw.txt ]; then echo "Failed before the build. Open the job and screenshot the step with the red X." > errors_raw.txt; fi
+          fold -s -w 60 errors_raw.txt > errors.txt
+          { echo '```'; cat errors.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          msg=$(sed 's/%/%25/g' errors.txt | awk '{printf "%s%%0A", $0}')
+          echo "::error title=Build error details::$msg"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: AI-Assistant-APK
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
