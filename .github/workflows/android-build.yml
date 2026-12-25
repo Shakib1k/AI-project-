@@ -8,12 +8,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Unzip project
         run: |
-          if [ ! -f settings.gradle.kts ]; then
-            zip=$(ls AI-Assistant-Android*.zip nova-ai*.zip 2>/dev/null | sort -V | tail -n 1)
+          if [ ! -f settings.gradle ] && [ ! -f settings.gradle.kts ]; then
+            zip=$(ls CuteVoiceChanger*.zip AI-Assistant-Android*.zip nova-ai*.zip 2>/dev/null | sort -V | tail -n 1)
             if [ -z "$zip" ]; then echo "::error::Project ZIP not found"; exit 1; fi
             unzip -q "$zip" -d "$RUNNER_TEMP/src"
-            settings=$(find "$RUNNER_TEMP/src" -name settings.gradle.kts | head -n 1)
-            if [ -z "$settings" ]; then echo "::error::settings.gradle.kts not found inside ZIP"; exit 1; fi
+            settings=$(find "$RUNNER_TEMP/src" \( -name settings.gradle -o -name settings.gradle.kts \) | head -n 1)
+            if [ -z "$settings" ]; then echo "::error::settings.gradle(.kts) not found inside ZIP"; exit 1; fi
             cp -r "$(dirname "$settings")"/. .
           fi
           ls -R app | head -n 60
@@ -35,7 +35,7 @@ jobs:
         run: |
           touch build.log
           # Short file names and wrapped lines, so the errors fit on a phone screen.
-          { grep -E '^e: ' build.log | sed -E 's#^e: file://.*/(java|kotlin)/com/nova/ai/#e: #'; \
+          { grep -E '^e: ' build.log | sed -E 's#^e: file://.*/(java|kotlin)/com/cutevoice/app/#e: #'; \
             grep -E 'error:|ERROR:' build.log | grep -v '^e: '; \
             grep -A15 'What went wrong' build.log; } | head -n 60 > errors_raw.txt || true
           if [ ! -s errors_raw.txt ]; then echo "Failed before the build. Open the job and screenshot the step with the red X." > errors_raw.txt; fi
